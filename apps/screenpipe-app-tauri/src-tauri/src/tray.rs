@@ -1665,7 +1665,7 @@ fn create_dynamic_menu(
     }
 
     // --- Plan / usage info ---
-    if !data.app_ui_hidden && !is_tray_item_hidden("tray_plan") {
+    if !crate::OFFLINE_BUILD && !data.app_ui_hidden && !is_tray_item_hidden("tray_plan") {
         let plan_label = plan_display_name(data.subscription_plan.as_deref());
         let has_cloud = data.cloud_subscribed;
         menu_builder = menu_builder.item(&PredefinedMenuItem::separator(app)?);

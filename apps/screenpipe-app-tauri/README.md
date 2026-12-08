@@ -136,6 +136,19 @@ before considering them complete. This command queues its initial native
 compile across all local Screenpipe worktrees, then releases the queue slot for
 the live app; see [`docs/macos-dev-builds.md`](../../docs/macos-dev-builds.md).
 
+## Offline build from source
+
+Run `bun run build:tauri:offline` from this directory. It builds a Windows NSIS
+installer through the existing build queue. Download and cache the usual
+build dependencies before compiling without internet access.
+
+The offline build opens the local timeline without signing in. Screen capture,
+activity, timeline, search, and the local API use the same recording directory.
+It skips account credentials, external connections, telemetry, updates, cloud
+sync, and AI chat and automations. This profile disables audio capture and
+transcription. AI redaction uses locally available models without downloading
+them. Existing settings and recordings are read in place.
+
 ## localization integration
 
 `gt.config.json` owns the source language and bundled languages. The initial

@@ -1243,7 +1243,7 @@ impl UpdatesManager {
         let failed_attempt = consume_update_attempt_marker(app);
         let last_failed_update = cooldown_from_failed_attempt(failed_attempt.as_ref());
 
-        let update_menu_item = if is_enterprise_build(app) {
+        let update_menu_item = if crate::OFFLINE_BUILD || is_enterprise_build(app) {
             None
         } else {
             let (menu_text, enabled) = if is_source_build(app) {
@@ -1282,6 +1282,10 @@ impl UpdatesManager {
         show_dialog: bool,
         force: bool,
     ) -> Result<bool, Box<dyn std::error::Error>> {
+        if crate::OFFLINE_BUILD {
+            return Ok(false);
+        }
+
         // Prevent concurrent update checks (boot check + periodic/manual race)
         if self
             .is_checking
@@ -2166,6 +2170,9 @@ pub fn start_update_check(
     interval_minutes: u64,
 ) -> Result<Arc<UpdatesManager>, Box<dyn std::error::Error>> {
     let updates_manager = Arc::new(UpdatesManager::new(app, interval_minutes)?);
+    if crate::OFFLINE_BUILD {
+        return Ok(updates_manager);
+    }
 
     // Clean up old rollback directory if it exists (legacy, no longer needed)
     {

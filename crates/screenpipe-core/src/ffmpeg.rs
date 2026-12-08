@@ -451,7 +451,7 @@ fn find_ffmpeg_path_internal() -> Option<PathBuf> {
         }
     }
 
-    if !ffmpeg_install_retry().should_attempt(Instant::now()) {
+    if crate::OFFLINE_BUILD || !ffmpeg_install_retry().should_attempt(Instant::now()) {
         debug!("ffmpeg auto-install is in retry backoff; skipping download attempt");
         return None;
     }

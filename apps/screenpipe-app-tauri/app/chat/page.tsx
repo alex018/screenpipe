@@ -6,8 +6,13 @@
 
 import { StandaloneChat } from "@/components/standalone-chat";
 import { ExperimentalShortcutGuide } from "@/components/shortcut-guide";
+import { OFFLINE_BUILD } from "@/lib/offline-build";
 
 export default function ChatPage() {
+	if (OFFLINE_BUILD) {
+		return <p className="p-4 text-sm text-muted-foreground">AI chat is unavailable in the offline build.</p>;
+	}
+
 	return (
 		<>
 			<ExperimentalShortcutGuide />

@@ -70,7 +70,33 @@ beforeEach(() => {
     id: "test-user", email: "logout@example.test", cloud_subscribed: false,
   } }), { status: 200 })));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+it("opens the offline profile without using a previously saved account", async () => {
+  vi.stubEnv("NEXT_PUBLIC_SCREENPIPE_OFFLINE", "1");
+  vi.resetModules();
+  state.settings.user = { id: "previous-account", email: "offline@example.test" };
+  state.settings.analyticsEnabled = true;
+  state.settings.disableAudio = false;
+  state.token = "saved-session";
+  const fetchAccount = vi.fn();
+  vi.stubGlobal("fetch", fetchAccount);
+  const offline = await import("../use-settings");
+  const hook = renderHook(() => offline.useSettings(), { wrapper: offline.SettingsProvider });
+
+  await waitFor(() => expect(hook.result.current.isSettingsLoaded).toBe(true));
+  await act(async () => {
+    await hook.result.current.reloadStore();
+    await hook.result.current.loadUser("attempted-login");
+  });
+
+  expect(hook.result.current.settings.user?.id).toBeFalsy();
+  expect(hook.result.current.settings.disableAudio).toBe(true);
+  expect(hook.result.current.settings.analyticsEnabled).toBe(false);
+  expect(state.settings.user.id).toBe("previous-account");
+  expect(state.token).toBe("saved-session");
+  expect(fetchAccount).not.toHaveBeenCalled();
+});
 
 describe("logout during account persistence", () => {
   it.each([false, true])("does not restore the native session after signout (unknown plan=%s)", async unknownPlan => {

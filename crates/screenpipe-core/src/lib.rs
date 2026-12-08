@@ -36,6 +36,10 @@ pub mod display_topology;
 // cycle via screenpipe-secrets). Re-exported here as the canonical path.
 pub use screenpipe_cpu_features as cpu_features;
 pub mod ffmpeg;
+
+/// Set by the offline desktop build alongside the matching frontend flag.
+pub const OFFLINE_BUILD: bool =
+    matches!(option_env!("NEXT_PUBLIC_SCREENPIPE_OFFLINE"), Some(value) if matches!(value.as_bytes(), [b'1']));
 pub mod health_diagnostics;
 pub mod memories;
 // Single source of truth for CREATE_NO_WINDOW. Spawning a console program from

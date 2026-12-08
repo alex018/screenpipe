@@ -1521,7 +1521,7 @@ impl SCServer {
         // Auto-reconnect WhatsApp if a previous session exists on disk.
         // We pass an empty hint so `start_pairing` runs its full resolver
         // (bundled sidecar → install dirs → PATH).
-        {
+        if !screenpipe_core::OFFLINE_BUILD {
             let wa_lock = wa.lock().await;
             if wa_lock.has_session() && !screenpipe_core::background_work::is_suspended() {
                 tracing::info!("whatsapp: found existing session, auto-reconnecting...");
@@ -1572,7 +1572,7 @@ impl SCServer {
         };
 
         // NOTE: websockets and sse is not supported by openapi so we move it down here
-        router
+        let router = router
             .route("/stream/frames", get(stream_frames_handler))
             .route("/ws/events", get(ws_events_handler))
             .route("/ws/health", get(ws_health_handler))
@@ -1769,8 +1769,29 @@ impl SCServer {
                 )
             })
             .layer(cors)
-            .layer(TraceLayer::new_for_http().make_span_with(DefaultMakeSpan::default()))
+            .layer(TraceLayer::new_for_http().make_span_with(DefaultMakeSpan::default()));
+
+        if screenpipe_core::OFFLINE_BUILD {
+            router.layer(axum::middleware::from_fn(
+                |req: axum::extract::Request, next: axum::middleware::Next| async move {
+                    use axum::response::IntoResponse;
+                    if requires_online_services(req.uri().path()) {
+                        return axum::http::StatusCode::NOT_FOUND.into_response();
+                    }
+                    next.run(req).await
+                },
+            ))
+        } else {
+            router
+        }
     }
+}
+
+fn requires_online_services(path: &str) -> bool {
+    matches!(
+        path.split('/').nth(1),
+        Some("browser" | "cloud-agents" | "connections" | "data-sync" | "mcp-servers" | "pipes" | "sync" | "v1")
+    ) || path == "/audio/retranscribe"
 }
 
 async fn catch_router_build_panic<F>(build: F) -> Result<Router, std::io::Error>

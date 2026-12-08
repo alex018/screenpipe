@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useGT } from "gt-react";
 import { useFeedbackStore } from "@/lib/stores/feedback-store";
+import { OFFLINE_BUILD } from "@/lib/offline-build";
 
 
 export function SidebarFooter({ onSettings, onHelp, onKeyboardShortcuts, isTranslucent = false, hideHelp = false, helpActive = false, trialActivationLocked = false, teamEntry, onTeam, teamToken }: {
@@ -65,7 +66,7 @@ export function SidebarFooter({ onSettings, onHelp, onKeyboardShortcuts, isTrans
       className={cn("flex min-w-0 flex-1 items-center space-x-2.5 rounded-lg px-2.5 py-1.5 text-left transition-all duration-150 group", itemStyle)}>
       <Settings className="h-3.5 w-3.5 shrink-0" /><span className="truncate text-xs font-medium">Settings</span>
     </button>
-    {feedback}
+    {!OFFLINE_BUILD && feedback}
     {!hideHelp && (onKeyboardShortcuts ? <DropdownMenu>
       {help}
       <DropdownMenuContent side="top" align="end">

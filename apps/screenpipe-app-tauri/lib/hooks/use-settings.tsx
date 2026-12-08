@@ -22,6 +22,7 @@ import { resolveTelemetryDisabledByEnv, shouldIdentifyInPostHog } from "@/lib/te
 import { User } from "../utils/tauri";
 import { SettingsStore } from "../utils/tauri";
 import { installAuthInterceptor } from "../auth-guard";
+import { OFFLINE_BUILD } from "@/lib/offline-build";
 import {
 	getLocalPlanPolicy,
 	hasAppEntitlement,
@@ -1078,6 +1079,7 @@ async function setSettingsStripped(store: Store, settings: Settings) {
  * returns the same object for convenience.
  */
 async function hydrateCloudToken(settings: Settings): Promise<Settings> {
+	if (OFFLINE_BUILD) return settings;
 	if (settings.user && !settings.user.token) {
 		try {
 			const token = await commands.getCloudToken();
@@ -1610,8 +1612,18 @@ interface SettingsContextType {
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
+function settingsForWindow(settings: Settings): Settings {
+	if (!OFFLINE_BUILD) return settings;
+	return Object.assign({}, settings, {
+		user: createDefaultSettingsObject().user,
+		disableAudio: true,
+		analyticsEnabled: false,
+		listenOnLan: false,
+	});
+}
+
 export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-	const [settings, setSettings] = useState<Settings>(createDefaultSettingsObject());
+	const [settings, setSettings] = useState<Settings>(() => settingsForWindow(createDefaultSettingsObject()));
 	const [isSettingsLoaded, setIsSettingsLoaded] = useState(false);
 	const [loadingError, setLoadingError] = useState<string | null>(null);
 
@@ -1620,7 +1632,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 		const loadSettings = async () => {
 			try {
 				const loadedSettings = await settingsStore.get();
-				setSettings(loadedSettings);
+				setSettings(settingsForWindow(loadedSettings));
 				setIsSettingsLoaded(true);
 				setLoadingError(null);
 
@@ -1678,7 +1690,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 				previousUser = nextUser;
 				invalidateEnterpriseBuildStatus();
 			}
-			setSettings(newSettings);
+			setSettings(settingsForWindow(newSettings));
 		});
 
 		return () => {
@@ -1700,6 +1712,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 	const authGenerationRef = useRef(0);
 
 	useEffect(() => {
+		if (OFFLINE_BUILD) return;
 		installAuthInterceptor(
 			() => {
 				const user = settingsRef.current.user as
@@ -1950,7 +1963,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 		// Waiting for the asynchronous store listener makes React render the old
 		// value again, so the first click appears to undo itself. Persistence stays
 		// authoritative: a failed latest write is rolled back below.
-		setSettings((current) => ({ ...current, ...updates }) as Settings);
+		setSettings((current) => settingsForWindow({ ...current, ...updates } as Settings));
 
 		// Every settings mutation funnels through here, which makes this the one
 		// place that can answer "which controls do people actually change" without
@@ -1982,7 +1995,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 			// The queued newer write (and its store event) owns reconciliation.
 			if (settingsUpdateGenerationRef.current === updateGeneration) {
 				try {
-					setSettings(await settingsStore.get());
+					setSettings(settingsForWindow(await settingsStore.get()));
 				} catch {
 					setSettings(settingsBeforeUpdate);
 				}
@@ -2024,7 +2037,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
 	const reloadStore = async () => {
 		const freshSettings = await settingsStore.get();
-		setSettings(freshSettings);
+		setSettings(settingsForWindow(freshSettings));
 	};
 
 	const getDataDir = async () => {
@@ -2041,6 +2054,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 	};
 
 	const loadUser = async (token: string, verify = false) => {
+		if (OFFLINE_BUILD) return;
 		// Every background verifier funnels through loadUser. E2E account fixtures
 		// already contain their scenario's exact server response, and their tokens
 		// must never be sent to the production account API. Check this webview's

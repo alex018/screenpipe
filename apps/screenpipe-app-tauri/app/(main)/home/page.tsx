@@ -142,6 +142,7 @@ import { IntegratedWorkflows } from "@/components/workflows/integrated-workflows
 import { useWorkflowsRolloutEnabled } from "@/lib/workflows/rollout";
 import { readProductMode, saveProductMode } from "@/lib/workflows/entry-preference";
 import { useGT } from "gt-react";
+import { OFFLINE_BUILD } from "@/lib/offline-build";
 import { useUiLocale as useLocale } from "@/lib/i18n/provider";
 
 
@@ -178,7 +179,7 @@ function HomeContent() {
 
   const ui = useGT();
   const router = useRouter();
-  const workflowsRolloutEnabled = useWorkflowsRolloutEnabled();
+  const workflowsRolloutEnabled = useWorkflowsRolloutEnabled() && !OFFLINE_BUILD;
   const [requestedMode, setRequestedMode] = useQueryState("mode", { defaultValue: "screenpipe", history: "push" });
   const [workflowsVisited, setWorkflowsVisited] = useState(false);
   const modeInteraction = useRef(false);
@@ -203,7 +204,7 @@ function HomeContent() {
     learning: firstRunLearning,
     openTrialActivationPaywall,
   } = useFirstRunLearningWindow();
-  const trialActivationLocked = blocksTrialActivationApp(
+  const trialActivationLocked = !OFFLINE_BUILD && blocksTrialActivationApp(
     firstRunLearning.activationState,
   );
   const { isMac } = usePlatform();
@@ -215,12 +216,13 @@ function HomeContent() {
   const isFullscreen = useIsFullscreen();
   const reserveTrafficLights = isMac && !isFullscreen;
   const [activeSection, setActiveSection] = useQueryState("section", {
-    defaultValue: "home",
+    defaultValue: OFFLINE_BUILD ? "timeline" : "home",
     // Sidebar sections are navigation, not disposable filter state. Keeping
     // each user-visible section in browser history lets the native trackpad
     // gesture preview and restore the UI the user actually came from.
     history: "push",
     parse: (value) => {
+      if (OFFLINE_BUILD && value !== "activity" && value !== "timeline") return "timeline";
       if (value === "feedback") return "help"; // backwards compat
       if (value === "memories") return "brain"; // backwards compat — renamed to brain
       if (value === "artifacts") return "brain"; // backwards compat — artifacts merged into brain
@@ -423,6 +425,10 @@ function HomeContent() {
   // Timeline can be turned off in Display settings. When it is, the nav item is
   // gone, so bounce out of the (now unreachable) timeline section to chat.
   useEffect(() => {
+    if (OFFLINE_BUILD && (activeSection === "home" || (activeSection === "timeline" && settings.disableTimeline))) {
+      void setActiveSection("activity");
+      return;
+    }
     if ((settings.disableTimeline ?? false) && activeSection === "timeline") {
       setActiveSection("home", { history: "replace" });
     }
@@ -1200,6 +1206,7 @@ function HomeContent() {
   const sidebarLayout = normalizeSidebarNavLayout(settings.sidebarNavLayout);
   const availableSidebarIds = (Object.keys(SIDEBAR_SECTION_DEFS) as SidebarNavId[])
     .filter((id) => !isSectionHidden(id) && !(id === "brain" && isSectionHidden("memories")))
+    .filter((id) => !OFFLINE_BUILD || id === "timeline" || id === "activity")
     // Timeline can be turned off in Display settings — when it is, drop it from
     // the sidebar entirely (the "Timeline Disabled" placeholder was poor UX).
     .filter((id) => !(id === "timeline" && (settings.disableTimeline ?? false)));
@@ -1652,7 +1659,7 @@ function HomeContent() {
                   isTranslucent ? "vibrant-sidebar-border" : "border-border/50"
                 )}
               >
-                <ChatSidebar
+                {!OFFLINE_BUILD && <ChatSidebar
                   allowedConversationId={
                     trialActivationLocked ? firstRunLearning.chatId : undefined
                   }
@@ -1661,10 +1668,10 @@ function HomeContent() {
                       ? undefined
                       : () => setActiveSection("history")
                   }
-                />
+                />}
               </div>
 
-              <div
+              {!OFFLINE_BUILD && <div
                 className={cn(trialActivationLocked && "pointer-events-none")}
                 aria-disabled={trialActivationLocked || undefined}
                 inert={trialActivationLocked || undefined}
@@ -1679,10 +1686,10 @@ function HomeContent() {
                 {/* Remote announcements and surveys use this non-blocking slot
                     when their payload selects surface=sidebar. */}
                 <div id="announcement-sidebar-slot" />
-              </div>
+              </div>}
 
               <SidebarFooter teamToken={settings.user?.token} teamEntry={teamEntry} onTeam={openTeam} onSettings={() => openSettings()} onHelp={() => { void setActiveSection("help"); }}
-                isTranslucent={isTranslucent} hideHelp={isSectionHidden("help")} helpActive={activeSection === "help"} trialActivationLocked={trialActivationLocked} />
+                isTranslucent={isTranslucent} hideHelp={OFFLINE_BUILD || isSectionHidden("help")} helpActive={activeSection === "help"} trialActivationLocked={trialActivationLocked} />
             </div>
           </AppSidebar>
           )}
@@ -1695,7 +1702,7 @@ function HomeContent() {
               narrow window with the sidebar open the whole pane gets
               clipped at the right window edge instead of truncating. */}
           <div className={cn("flex-1 min-w-0 flex flex-col h-full bg-background min-h-0 relative", workflowsActive && "hidden", isTranslucent ? "rounded-none" : "rounded-tr-lg")} data-testid="home-page">
-            <AnnualPlanBanner />
+            {!OFFLINE_BUILD && <AnnualPlanBanner />}
             {/* ALWAYS-MOUNTED chat layer.
                 Hidden via CSS (display:none) when the user is on a non-chat
                 section, so the StandaloneChat component never unmounts. This
@@ -1710,7 +1717,7 @@ function HomeContent() {
                 of the chat panel, so background sessions keep pulsing in the
                 sidebar even on non-chat views — though the sidebar itself is
                 only visible when the user navigates back to the chat. */}
-            {trialActivationContent ?? (
+            {!OFFLINE_BUILD && (trialActivationContent ?? (
               <div
                 className={cn(
                   "flex-1 min-h-0 overflow-hidden",
@@ -1725,7 +1732,7 @@ function HomeContent() {
                   firstRunLearningEnabled={!workflowsActive && activeSection === "home"}
                 />
               </div>
-            )}
+            ))}
 
             {/* Non-chat sections render on top when active. */}
             {activeSection !== "home" && (
@@ -1768,7 +1775,7 @@ function HomeContent() {
               hideHelp={isSectionHidden("help")} trialActivationLocked={trialActivationLocked} />} /></div>}
           <WorkflowsHelpDialog open={workflowsActive && (activeSection === "help" || activeSection === "feedback") && !isSectionHidden("help")}
             onOpenChange={open => { if (!open) void setActiveSection("home"); }} />
-          {!workflowsActive && showFirstRunGuide && (
+          {!OFFLINE_BUILD && !workflowsActive && showFirstRunGuide && (
             <FirstRunGuide
               onDone={markFirstRunGuideDone}
               onGoToAutomations={() => setActiveSection("pipes")}
