@@ -64,6 +64,7 @@ import { ApplyRestartBar } from "./apply-restart-bar";
 import { useSettings, Settings } from "@/lib/hooks/use-settings";
 import { ScheduleSettings } from "./schedule-settings";
 import { RemoteSupportLogsCard } from "./remote-support-logs-card";
+import { OFFLINE_BUILD } from "@/lib/offline-build";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { platform } from "@tauri-apps/plugin-os";
 import { useToast } from "@/components/ui/use-toast";
@@ -1740,10 +1741,9 @@ export function PrivacySection() {
         />
       </div>
 
-      <RemoteSupportLogsCard />
+      {!OFFLINE_BUILD && <RemoteSupportLogsCard />}
 
-      {/* Telemetry */}
-      <div className="space-y-2">
+      {!OFFLINE_BUILD && <div className="space-y-2">
         <h2 className="text-xs font-semibold text-muted-foreground normal-case tracking-wider px-1">
           Telemetry
         </h2>
@@ -1773,7 +1773,7 @@ export function PrivacySection() {
           </CardContent>
         </Card>
         </LockedSetting>
-      </div>
+      </div>}
 
       {/* Floating apply & restart bar */}
       <ApplyRestartBar

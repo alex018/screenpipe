@@ -32,6 +32,7 @@ const LEGACY_SCCACHE_PORT = "4227";
 const WAIT_UPDATE_MS = 10_000;
 
 type BuildMode =
+  | "build-offline"
   | "build"
   | "e2e"
   | "signed"
@@ -419,6 +420,7 @@ function removeOwner(requestId: string): void {
 function modeLabel(mode: BuildMode): string {
   switch (mode) {
     case "build": return "one-shot debug-dev build";
+    case "build-offline": return "offline desktop build";
     case "e2e": return "debug-dev E2E build";
     case "signed": return "signed debug-dev app build";
     case "packaged-updater": return "packaged macOS updater regression";
@@ -443,6 +445,11 @@ async function perform(mode: BuildMode, args: string[]): Promise<number> {
   switch (mode) {
     case "build":
       return run(["bun", "tauri", "build", "--no-bundle", "--", "--profile", "debug-dev"], env);
+    case "build-offline":
+      env.NEXT_PUBLIC_SCREENPIPE_OFFLINE = "1";
+      return run([
+        "bun", "tauri", "build", "--bundles", "nsis", "--config", "src-tauri/tauri.offline.conf.json",
+      ], env);
     case "e2e":
       env.NEXT_PUBLIC_SCREENPIPE_E2E = "true";
       return run([
@@ -725,6 +732,7 @@ async function main(): Promise<number> {
   }
   if ([
     "build",
+    "build-offline",
     "e2e",
     "signed",
     "packaged-updater",
@@ -740,7 +748,7 @@ async function main(): Promise<number> {
   }
 
   console.error(
-    "usage: bun scripts/native-build-queue.ts <dev|build|e2e|signed|packaged-updater|test|persistence-test|persistence-release|persistence-package|persistence-bundle|enterprise-bundle|status>",
+    "usage: bun scripts/native-build-queue.ts <dev|build|build-offline|e2e|signed|packaged-updater|test|persistence-test|persistence-release|persistence-package|persistence-bundle|enterprise-bundle|status>",
   );
   return 2;
 }

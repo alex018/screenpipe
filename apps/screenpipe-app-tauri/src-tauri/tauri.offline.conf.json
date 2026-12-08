@@ -1,0 +1,18 @@
+{
+  "app": {
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'unsafe-inline'",
+        "style-src": "'self' 'unsafe-inline'",
+        "object-src": "'none'",
+        "worker-src": "'self' blob:",
+        "connect-src": "'self' ipc: http://ipc.localhost http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*",
+        "img-src": "'self' asset: http://asset.localhost data: blob: http://127.0.0.1:* http://localhost:*",
+        "media-src": "'self' asset: http://asset.localhost data: blob: http://127.0.0.1:* http://localhost:*",
+        "font-src": "'self' data:",
+        "frame-src": "'self' blob:"
+      }
+    }
+  }
+}

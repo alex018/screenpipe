@@ -17,6 +17,7 @@
 #![recursion_limit = "256"]
 
 use analytics::AnalyticsManager;
+use screenpipe_core::OFFLINE_BUILD;
 use serde_json::json;
 use std::env;
 use std::str::FromStr;
@@ -279,7 +280,7 @@ fn get_env(name: &str) -> String {
 /// egress, missing permissions dialog). When set, startup marks onboarding
 /// complete so the app lands on the main view.
 fn should_skip_onboarding() -> bool {
-    std::env::var("SCREENPIPE_SKIP_ONBOARDING")
+    OFFLINE_BUILD || std::env::var("SCREENPIPE_SKIP_ONBOARDING")
         .ok()
         .map(|s| matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes"))
         .unwrap_or(false)
@@ -477,6 +478,13 @@ macro_rules! define_specta_builder {
 
 #[tokio::main]
 async fn main() {
+    if OFFLINE_BUILD {
+        if crate::app_mode::deployment_or_session_is_managed() {
+            eprintln!("An offline build cannot launch with managed deployment settings.");
+            return;
+        }
+        std::env::set_var("SCREENPIPE_DISABLE_TELEMETRY", "1");
+    }
     #[cfg(target_os = "macos")]
     if let Some(code) = screenpipe_audio::core::vpio_process::run_hidden_mode().await {
         std::process::exit(code);
@@ -1002,10 +1010,11 @@ async fn main() {
     // inside `.setup()`: a `block_on` there nests runtimes under
     // #[tokio::main] and panics ("Cannot start a runtime from within a
     // runtime"), killing the app at launch.
-    let initial_cloud_token = crate::auth_token::migrate_plaintext_token(
-        crate::config::app_data_dir(),
-    )
-    .await;
+    let initial_cloud_token = if OFFLINE_BUILD {
+        None
+    } else {
+        crate::auth_token::migrate_plaintext_token(crate::config::app_data_dir()).await
+    };
 
     let recording_state = RecordingState {
         server_lifecycle: Arc::new(tokio::sync::Mutex::new(())),
@@ -1026,12 +1035,16 @@ async fn main() {
     };
     let pi_state = pi::PiState(Arc::new(tokio::sync::Mutex::new(pi::PiPool::new())));
     let suggestions_state = suggestions::SuggestionsState::new();
-    #[allow(clippy::single_match)]
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_http::init())
-        .on_window_event(|window, event| match event {
+        .plugin(tauri_plugin_deep_link::init());
+    let app = if OFFLINE_BUILD {
+        app
+    } else {
+        app.plugin(tauri_plugin_http::init())
+    };
+    #[allow(clippy::single_match)]
+    let app = app.on_window_event(|window, event| match event {
             #[cfg(target_os = "macos")]
             tauri::WindowEvent::Focused(true) => {
                 crate::window::watch_focused(window);
@@ -1314,7 +1327,7 @@ async fn main() {
                 let mut app_submenu_builder = SubmenuBuilder::new(app, "screenpipe")
                     .item(&PredefinedMenuItem::about(app, Some(&localization::ui_text("About screenpipe")), None)?)
                     .separator();
-                if !crate::updates::is_enterprise_build(&app_handle) {
+                if !OFFLINE_BUILD && !crate::updates::is_enterprise_build(&app_handle) {
                     app_submenu_builder = app_submenu_builder
                         .item(&MenuItemBuilder::with_id("check_for_updates", localization::ui_text("Check for Updates..."))
                             .build(app)?)
@@ -1534,6 +1547,9 @@ async fn main() {
             // two sequential steps; only the credential check inside the
             // resolver varies by build. `SCREENPIPE_SKIP_ONBOARDING` returns
             // `NotRequired` without invoking either checker.
+            if OFFLINE_BUILD {
+                store.user = store::User::default();
+            }
             startup_auth::bootstrap(&app_handle, &mut store);
             app.manage(store.clone());
             localization::initialize(app.handle(), &store.ui_locale, store.ui_localization_enabled);
@@ -1674,7 +1690,9 @@ async fn main() {
 
             // Install Pi only after the shared authentication bootstrap has
             // resolved and application initialization has begun.
-            crate::pi::ensure_pi_installed_background();
+            if !OFFLINE_BUILD {
+                crate::pi::ensure_pi_installed_background();
+            }
 
             // Escape hatch: SCREENPIPE_SKIP_ONBOARDING=1 marks onboarding complete
             // at startup so corp/VDI/headless environments (where the interactive
@@ -1701,7 +1719,7 @@ async fn main() {
             //   user finishes clicking through permissions (~15-20s).
             // - The whisper model (834MB) may or may not complete, but any progress
             //   reduces wait time after the final restart.
-            {
+            if !OFFLINE_BUILD {
                 let store_for_download = store.clone();
                 tauri::async_runtime::spawn(async move {
                     if store_for_download.recording.disable_audio {
@@ -1789,7 +1807,9 @@ async fn main() {
             // skill entries, refreshes stale screenpipe launchers, and leaves
             // unrelated tool settings alone.
             let local_api_config = store.to_recording_config(data_dir.clone());
-            skills::connect_detected_ai_tools_in_background(&local_api_config);
+            if !OFFLINE_BUILD {
+                skills::connect_detected_ai_tools_in_background(&local_api_config);
+            }
 
             // Enterprise hidden-UI deployments always run headless with the
             // recorder only, regardless of user settings or onboarding state.
@@ -2369,7 +2389,9 @@ async fn main() {
             ))]
             enterprise_autostart::spawn(&app_handle);
 
-            acquisition_handoff::spawn(app_handle.clone());
+            if !OFFLINE_BUILD {
+                acquisition_handoff::spawn(app_handle.clone());
+            }
 
             // Use persistent analytics_id for PostHog (consistent across frontend and backend)
             let unique_id = store.recording.analytics_id.clone();
@@ -2435,14 +2457,18 @@ async fn main() {
             crate::db_recovery_notifications::start(app_handle.clone());
             crate::disk_pressure_notifications::start(app_handle.clone());
             activity_history::start(app_handle.clone());
-            first_run_summary::start(app_handle.clone());
-            notifications::workflow::start(app_handle.clone());
+            if !OFFLINE_BUILD {
+                first_run_summary::start(app_handle.clone());
+                notifications::workflow::start(app_handle.clone());
+            }
 
             // Background ChatGPT OAuth token refresh — keeps access tokens
             // fresh so the lazy path in get_valid_token() rarely needs to
             // refresh at request time. Separate from OAuthRefreshScheduler
             // which only handles screenpipe-connect integrations.
-            crate::chatgpt_oauth::start_background_refresh();
+            if !OFFLINE_BUILD {
+                crate::chatgpt_oauth::start_background_refresh();
+            }
 
             #[cfg(target_os = "macos")]
             crate::window::reset_to_regular_and_refresh_tray(&app_handle);
@@ -2534,32 +2560,22 @@ async fn main() {
             });
 
             // Start ICS calendar poller (polls ICS feeds every 10 min)
-            let ics_app_handle = app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(tokio::time::Duration::from_secs(15)).await;
-                ics_calendar::start_ics_calendar_poller(ics_app_handle).await;
-            });
+            if !OFFLINE_BUILD {
+                let ics_app_handle = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(tokio::time::Duration::from_secs(15)).await;
+                    ics_calendar::start_ics_calendar_poller(ics_app_handle).await;
+                });
 
-            // Start Google Calendar publisher (polls /connections/google-calendar/events
-            // every 60s and pushes into the calendar_events bus). Required for the
-            // 2-3 min prewarm toast to work for users on Google Calendar.
-            let gcal_app_handle = app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                google_calendar::start_google_calendar_publisher(gcal_app_handle).await;
-            });
+                let gcal_app_handle = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    google_calendar::start_google_calendar_publisher(gcal_app_handle).await;
+                });
 
-            // Enterprise telemetry sync (no-op stub on consumer builds).
-            // Runs forever in background; only takes effect on enterprise-
-            // telemetry builds with SCREENPIPE_ENTERPRISE_LICENSE_KEY env set.
-            let _enterprise_shutdown_tx = enterprise_sync::spawn(&app_handle);
-
-            // Account data sync. Runtime eligibility keeps customer-managed
-            // Enterprise accounts out while allowing Screenpipe's own org.
-            data_sync::spawn(&app_handle);
-
-            // Personal mode uses authenticated support-log consent. Managed
-            // mode uses the license-authenticated collector above.
-            remote_support_logs::spawn(&app_handle);
+                let _enterprise_shutdown_tx = enterprise_sync::spawn(&app_handle);
+                data_sync::spawn(&app_handle);
+                remote_support_logs::spawn(&app_handle);
+            }
 
             // Disable removed Storage cloud backends if old settings enabled them.
             let app_handle_clone = app_handle.clone();

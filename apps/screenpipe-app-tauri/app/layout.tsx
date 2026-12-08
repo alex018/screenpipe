@@ -9,6 +9,7 @@ import "@/lib/dev/browser-runtime";
 import "@xyflow/react/dist/style.css";
 import "./globals.css";
 import { Providers } from "./providers";
+import { OFFLINE_BUILD } from "@/lib/offline-build";
 import { Toaster } from "@/components/ui/toaster";
 import { Suspense, useEffect } from "react";
 import { ShortcutTracker } from "@/components/shortcut-reminder";
@@ -349,8 +350,8 @@ export default function RootLayout({
               gate) so the screenpipe:// login callback is always caught, even
               while the "sign in required" screen is showing. */}
           {!isOverlay && <ShortcutTracker />}
-          {!isOverlay && <PipeInstallDialog />}
-          {!isOverlay && <BrowserPairingDialog />}
+          {!OFFLINE_BUILD && !isOverlay && <PipeInstallDialog />}
+          {!OFFLINE_BUILD && !isOverlay && <BrowserPairingDialog />}
           <WebviewGestureControls />
           <CloseTabOrWindowShortcut />
           <Suspense fallback={null}>
@@ -361,9 +362,9 @@ export default function RootLayout({
           {children}
           {!isOverlay && <Toaster />}
           {!isOverlay && <AdvisoryOverlay />}
-          {!isOverlay && <PipeAdvisoryWatcher />}
-          {!isOverlay && <FeedbackDialog />}
-          {!isOverlay && <AnnouncementHost />}
+          {!OFFLINE_BUILD && !isOverlay && <PipeAdvisoryWatcher />}
+          {!OFFLINE_BUILD && !isOverlay && <FeedbackDialog />}
+          {!OFFLINE_BUILD && !isOverlay && <AnnouncementHost />}
         </Providers>
       </body>
     </html>

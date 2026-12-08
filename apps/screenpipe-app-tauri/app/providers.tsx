@@ -8,7 +8,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import posthog from "posthog-js";
 import { WorkflowsRolloutSync } from "@/components/workflows/rollout-sync";
 import { PostHogProvider } from "posthog-js/react";
-import { useEffect, useState, Suspense } from "react";
+import { Fragment, useEffect, useState, Suspense } from "react";
 import { ChangelogDialogProvider } from "@/lib/hooks/use-changelog-dialog";
 import { SettingsProvider } from "@/lib/hooks/use-settings";
 import { LocalizationProvider } from "@/lib/i18n/provider";
@@ -36,6 +36,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/lib/query-client";
 import { DesktopRemoteControl } from "@/components/desktop-remote-control";
 import { commands } from "@/lib/utils/tauri";
+import { OFFLINE_BUILD } from "@/lib/offline-build";
+
+const AccountGuard = OFFLINE_BUILD ? Fragment : AuthGuard;
 
 const STARTUP_AUTHENTICATION_STATUS_ENV =
   "SCREENPIPE_STARTUP_AUTHENTICATION_STATUS";
@@ -71,7 +74,7 @@ export const Providers = forwardRef<
   const [mounted, setMounted] = useState(false);
   const [posthogReady, setPosthogReady] = useState(false);
   const [startupAuthenticationStatus, setStartupAuthenticationStatus] =
-    useState<StartupAuthenticationStatus | null>(null);
+    useState<StartupAuthenticationStatus | null>(OFFLINE_BUILD ? "not_required" : null);
   // The deep-link handler (which turns the screenpipe:// login callback into a
   // loadUser call) MUST stay mounted outside the entitlement gate. Otherwise the
   // "sign in required" screen unmounts it and the login token is dropped, so
@@ -84,6 +87,7 @@ export const Providers = forwardRef<
   }, []);
 
   useEffect(() => {
+    if (OFFLINE_BUILD) return;
     let cancelled = false;
     void commands
       .getEnv(STARTUP_AUTHENTICATION_STATUS_ENV)
@@ -108,7 +112,7 @@ export const Providers = forwardRef<
   }, []);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    if (!OFFLINE_BUILD && typeof window !== "undefined") {
       const isDebug = process.env.TAURI_ENV_DEBUG === "true";
       // Skip in E2E too: the suite runs a release-like build, so posthog would
       // otherwise init, load the live `app-announcement` flag, and pop a modal
@@ -175,7 +179,7 @@ export const Providers = forwardRef<
               <LocalizationRolloutSync ready={posthogReady} />
               <LocalizationProvider>
               <ManagedPolicyProvider>
-                <AuthGuard>
+                <AccountGuard>
                   <ThemeProvider
                     defaultTheme="system"
                     storageKey="screenpipe-ui-theme"
@@ -186,16 +190,16 @@ export const Providers = forwardRef<
                           {/* Keep only sign-in plumbing outside the bootstrap
                               boundary. The application subtree mounts once,
                               after authentication/entitlement has resolved. */}
-                          {!isOverlay && <DeeplinkHandler />}
+                          {!OFFLINE_BUILD && !isOverlay && <DeeplinkHandler />}
                           <AppEntitlementGate
                             authenticationStatus={startupAuthenticationStatus}
                           >
                             <PermissionMonitorProvider>
-                              <UpdateListenerMount />
+                              {!OFFLINE_BUILD && <UpdateListenerMount />}
                               <DesktopRemoteControl enabled={posthogReady} />
-                              {!isOverlay && <LiveViewOnboardingFollowUp />}
-                              {!isOverlay && <BackgroundPipeAllowanceNotifier />}
-                              {!isOverlay && <WorkflowsRolloutSync />}
+                              {!OFFLINE_BUILD && !isOverlay && <LiveViewOnboardingFollowUp />}
+                              {!OFFLINE_BUILD && !isOverlay && <BackgroundPipeAllowanceNotifier />}
+                              {!OFFLINE_BUILD && !isOverlay && <WorkflowsRolloutSync />}
                               {children}
                             </PermissionMonitorProvider>
                           </AppEntitlementGate>
@@ -203,7 +207,7 @@ export const Providers = forwardRef<
                       ) : null}
                     </PostHogProvider>
                   </ThemeProvider>
-                </AuthGuard>
+                </AccountGuard>
               </ManagedPolicyProvider>
               </LocalizationProvider>
             </SettingsProvider>

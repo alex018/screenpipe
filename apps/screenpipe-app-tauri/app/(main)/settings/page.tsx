@@ -99,6 +99,7 @@ const ALL_SETTINGS_FIELDS: IndexedSettingsField[] = [
   ...referralSearchIndex.map((f) => ({ ...f, section: "referral" })),
 ];
 import { useManagedPolicy } from "@/lib/hooks/use-managed-policy";
+import { OFFLINE_BUILD } from "@/lib/offline-build";
 import { usePlatform } from "@/lib/hooks/use-platform";
 import posthog from "posthog-js";
 import { msg, useMessages } from "gt-react";
@@ -137,6 +138,7 @@ function SettingsContent() {
   // deployments that hide AI continue to hide both destinations.
   const isSettingsSectionHidden = useCallback(
     (sectionId: SettingsSection) => {
+      if (OFFLINE_BUILD && ["account", "team", "ai", "ai-settings", "audio", "speakers", "usage", "referral"].includes(sectionId)) return true;
       if (sectionId === "permissions" && !showPermissions) return true;
       const policySection = sectionId === "ai-settings"
         ? "ai"
@@ -504,7 +506,7 @@ function SettingsContent() {
 
         {/* Scrollable content */}
         <div className="flex-1 overflow-y-auto p-6">
-          {renderSection()}
+          {!isSettingsSectionHidden(section) && renderSection()}
         </div>
       </div>
     </>

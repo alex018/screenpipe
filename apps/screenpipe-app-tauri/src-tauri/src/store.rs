@@ -2390,9 +2390,14 @@ impl SettingsStore {
                     let _ = save_store_to_disk(store.as_ref());
                     reencrypt_store_file(app);
                 }
-                let settings = serde_json::from_value(sanitized);
+                let settings = serde_json::from_value::<Option<Self>>(sanitized);
                 match settings {
-                    Ok(settings) => Ok(settings),
+                    Ok(settings) => Ok(settings.map(|mut settings| {
+                        if crate::OFFLINE_BUILD {
+                            settings.user = User::default();
+                        }
+                        settings
+                    })),
                     Err(e) => {
                         error!("Failed to deserialize settings: {}", e);
                         Err(e.to_string())
@@ -2538,6 +2543,14 @@ impl SettingsStore {
                 config.max_non_template_pipes = Some(2);
             }
             LocalPlanPolicy::VerifiedPaid => {}
+        }
+        if crate::OFFLINE_BUILD {
+            config.disable_audio = true;
+            config.audio_transcription_engine = screenpipe_audio::core::engine::AudioTranscriptionEngine::Disabled;
+            config.user_id = None;
+            config.analytics_enabled = false;
+            config.listen_address = std::net::Ipv4Addr::LOCALHOST;
+            config.pii_backend = "local".into();
         }
         config
     }

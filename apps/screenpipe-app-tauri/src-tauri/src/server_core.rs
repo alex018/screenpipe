@@ -722,7 +722,7 @@ impl ServerCore {
         // Secret-store readers always resolve an existing OS-vault key. The
         // read path never creates a key, so optional encryption remains
         // unchanged while every process can read encrypted credentials.
-        {
+        if !crate::OFFLINE_BUILD {
             match screenpipe_secrets::SecretStore::open_for_data_dir_with_vault_key(
                 &config.data_dir,
             )
@@ -887,11 +887,13 @@ impl ServerCore {
         if config.api_auth {
             pipe_manager.set_local_api_key(config.api_auth_key.clone());
         }
-        pipe_manager.install_builtin_pipes().ok();
-        if let Err(e) = pipe_manager.load_pipes().await {
-            warn!("failed to load pipes: {}", e);
+        if !crate::OFFLINE_BUILD {
+            pipe_manager.install_builtin_pipes().ok();
+            if let Err(e) = pipe_manager.load_pipes().await {
+                warn!("failed to load pipes: {}", e);
+            }
+            pipe_manager.startup_recovery().await;
         }
-        pipe_manager.startup_recovery().await;
 
         // Wrap in Arc<Mutex> before setting the on_run_complete callback so
         // the callback can briefly lock the manager to collect artifact
@@ -953,8 +955,10 @@ impl ServerCore {
                 },
             ));
         }
-        if let Err(e) = shared_pipe_manager.lock().await.start_scheduler().await {
-            warn!("failed to start pipe scheduler: {}", e);
+        if !crate::OFFLINE_BUILD {
+            if let Err(e) = shared_pipe_manager.lock().await.start_scheduler().await {
+                warn!("failed to start pipe scheduler: {}", e);
+            }
         }
 
         // --- HD-recording controller ---
@@ -1049,18 +1053,20 @@ impl ServerCore {
             }));
         }
 
-        let server = server
-            .with_pipe_manager(shared_pipe_manager.clone())
-            .with_mcp_session_access(mcp_session_access)
-            .with_high_fps_controller(high_fps_controller.clone());
-
-        // Install pi agent in background
-        tokio::spawn(async move {
-            use screenpipe_core::agents::AgentExecutor;
-            if let Err(e) = pi_executor.ensure_installed().await {
-                warn!("pi agent install failed: {}", e);
-            }
-        });
+        let server = server.with_high_fps_controller(high_fps_controller.clone());
+        let server = if crate::OFFLINE_BUILD {
+            server
+        } else {
+            tokio::spawn(async move {
+                use screenpipe_core::agents::AgentExecutor;
+                if let Err(e) = pi_executor.ensure_installed().await {
+                    warn!("pi agent install failed: {}", e);
+                }
+            });
+            server
+                .with_pipe_manager(shared_pipe_manager.clone())
+                .with_mcp_session_access(mcp_session_access)
+        };
 
         // Bind HTTP listener before returning (catches port conflicts early).
         // Retried: an engine restart can reach this bind while the previous
@@ -1170,7 +1176,8 @@ impl ServerCore {
         // mDNS LAN discovery is opt-in (off by default) so the app doesn't
         // trigger the macOS "Local Network" permission prompt unless the user
         // wants multi-device discovery. Enable with SCREENPIPE_ENABLE_MDNS=1.
-        let mdns_enabled = std::env::var("SCREENPIPE_ENABLE_MDNS")
+        let mdns_enabled = !crate::OFFLINE_BUILD
+            && std::env::var("SCREENPIPE_ENABLE_MDNS")
             .map(|v| matches!(v.trim(), "1" | "true" | "TRUE"))
             .unwrap_or(false);
         screenpipe_connect::mdns::set_enabled(mdns_enabled);
@@ -1359,7 +1366,11 @@ impl ServerCore {
                         cache_dir = %onnx_cfg.model_dir.display(),
                         "fetching local ONNX text redactor (~278 MB INT8 on first run)"
                     );
-                    let onnx_result = OnnxRedactor::load_or_download(onnx_cfg).await;
+                    let onnx_result = if crate::OFFLINE_BUILD {
+                        OnnxRedactor::load(onnx_cfg)
+                    } else {
+                        OnnxRedactor::load_or_download(onnx_cfg).await
+                    };
                     let pipeline = match onnx_result {
                         Ok(adapter) => {
                             info!(
@@ -1381,7 +1392,12 @@ impl ServerCore {
                                 "couldn't load local ONNX text redactor ({onnx_err}); falling \
                                  back to OPF candle"
                             );
-                            match OpfAdapter::load_or_download(OpfConfig::default()).await {
+                            let fallback = if crate::OFFLINE_BUILD {
+                                OpfAdapter::load_default()
+                            } else {
+                                OpfAdapter::load_or_download(OpfConfig::default()).await
+                            };
+                            match fallback {
                                 Ok(adapter) => {
                                     info!(
                                         model = adapter.name(),
@@ -1480,7 +1496,13 @@ impl ServerCore {
                         _ = shutdown.notified() => return,
                         _ = screenpipe_core::background_work::wait_until_resumed() => {}
                     }
-                    match RfdetrRedactor::load_or_download(RfdetrConfig::default()).await {
+                    let model = RfdetrConfig::default();
+                    let redactor = if crate::OFFLINE_BUILD {
+                        RfdetrRedactor::load(model)
+                    } else {
+                        RfdetrRedactor::load_or_download(model).await
+                    };
+                    match redactor {
                         Ok(detector) => {
                             info!(
                                 model = detector.name(),

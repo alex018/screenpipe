@@ -28,6 +28,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { commands } from "@/lib/utils/tauri";
 import { useOnboarding } from "@/lib/hooks/use-onboarding";
 import { UpdateBanner } from "@/components/update-banner";
+import { OFFLINE_BUILD } from "@/lib/offline-build";
 import type { SettingsField } from "./settings-search";
 import { ONBOARDING_GOALS } from "@/lib/live-views/onboarding-goals";
 import {
@@ -306,7 +307,7 @@ export default function GeneralSettings() {
           </CardContent>
         </Card>
 
-        {!isManagedDeployment && (
+        {!OFFLINE_BUILD && !isManagedDeployment && (
           <Card className="border-border bg-card">
             <CardContent className="px-3 py-2.5">
               <div className="flex items-center justify-between">
@@ -335,7 +336,7 @@ export default function GeneralSettings() {
           </Card>
         )}
 
-        {!isManagedDeployment && experimentalFeaturesEnabled && (
+        {!OFFLINE_BUILD && !isManagedDeployment && experimentalFeaturesEnabled && (
           <Card className="border-border bg-card">
             <CardContent className="px-3 py-2.5">
               <div className="flex items-center justify-between gap-4">
@@ -367,7 +368,7 @@ export default function GeneralSettings() {
           </Card>
         )}
 
-        {!isManagedDeployment && (
+        {!OFFLINE_BUILD && !isManagedDeployment && (
           <Card className="border-border bg-card">
             <CardContent className="px-3 py-2.5">
               <div className="flex items-center justify-between">
@@ -394,7 +395,7 @@ export default function GeneralSettings() {
           </Card>
         )}
 
-        {isManagedDeployment && (
+        {!OFFLINE_BUILD && isManagedDeployment && (
           <Card className="border-border bg-card">
             <CardContent className="px-3 py-2.5">
               <div className="flex items-center justify-between gap-4">
@@ -422,7 +423,7 @@ export default function GeneralSettings() {
           </Card>
         )}
 
-        <Card className="border-border bg-card">
+        {!OFFLINE_BUILD && <Card className="border-border bg-card">
           <CardContent className="px-3 py-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
@@ -442,9 +443,9 @@ export default function GeneralSettings() {
               />
             </div>
           </CardContent>
-        </Card>
+        </Card>}
 
-        <Card className="border-border bg-card">
+        {!OFFLINE_BUILD && <Card className="border-border bg-card">
           <CardContent className="px-3 py-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
@@ -471,7 +472,7 @@ export default function GeneralSettings() {
               </Button>
             </div>
           </CardContent>
-        </Card>
+        </Card>}
 
       </div>
 
